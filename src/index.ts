@@ -1,6 +1,5 @@
 import express from "express"; 
 import "dotenv/config";
-import { getRootnetTools, closeMcp } from "./mcp.js";
 //importamos el sdk
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { stepCountIs, streamText, type ModelMessage } from 'ai'; //para que devuelva texto y no un json
@@ -16,10 +15,6 @@ const PORT = 3000;
 
 const apiKey = process.env.OPENCODE_API;// leemos la api desde una variable por si hay error
 const sessions = new Map<string, ModelMessage[]>();// lista para guardar el historial de mensajes por sessionID
-
-//setear el cliente
-const tools = await getRootnetTools();
-
 
 if (!apiKey) {
     throw new Error("OPENCODE_API is not configured");
@@ -76,7 +71,6 @@ app.post("/chat", async (req, res) => {
             model: opencode('deepseek-v4.1-flash'),
             instructions: promptInstruction,
             messages,// enviamos el historial de mensajes
-            tools,
             stopWhen: stepCountIs(5),
             headers: {
                 "x-opencode-session": sessionId,
@@ -124,5 +118,3 @@ app.post("/chat", async (req, res) => {
 app.listen(PORT, () => {
     console.log(`Servidor corriendo en el puerto: ${PORT}`);
 });
-
-process.on('SIGINT', async () => { await closeMcp(); process.exit(0); });
