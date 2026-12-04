@@ -1,0 +1,16 @@
+node_modules
+.env
+
+# salida compilada del proyecto
+/build/
+
+# notas personales de flujo de ramas (no se versionan)
+BRANCHES.md
+
+# rootnet-mcp: dependencias y artefactos compilados (no van al repo)
+/rootnet-mcp/node_modules/
+/rootnet-mcp/dist/
+/rootnet-mcp/src/**/*.js
+/rootnet-mcp/src/**/*.js.map
+/rootnet-mcp/src/**/*.d.ts
+/rootnet-mcp/src/**/*.d.ts.map

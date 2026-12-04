@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chatbot</title>
+  <style>
+    :root {
+      --bg: #0e0f12;
+      --panel: #17181c;
+      --panel-2: #1e2024;
+      --border: #2a2c31;
+      --text: #e6e7ea;
+      --muted: #8b8d94;
+      --accent: #4f8cff;
+      --accent-hover: #3d78e8;
+      --user: #24405f;
+      --error: #ff6b6b;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--panel);
+    }
+
+    header .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+    }
+
+    header h1 {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 0;
+      letter-spacing: 0.3px;
+    }
+
+    header small {
+      margin-left: auto;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .msg {
+      max-width: min(760px, 85%);
+      padding: 12px 15px;
+      border-radius: 12px;
+      line-height: 1.5;
+      font-size: 14.5px;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: var(--user);
+      border: 1px solid #2f5378;
+    }
+
+    .msg.assistant {
+      align-self: flex-start;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+
+    .msg.error {
+      align-self: flex-start;
+      background: #2a1618;
+      border: 1px solid #5c2b2f;
+      color: var(--error);
+    }
+
+    .msg .cursor::after {
+      content: "▍";
+      animation: blink 1s steps(2, start) infinite;
+    }
+
+    @keyframes blink { to { visibility: hidden; } }
+
+    .empty {
+      margin: auto;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+      max-width: 420px;
+    }
+
+    footer {
+      padding: 14px 20px 20px;
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+    }
+
+    .composer {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    textarea {
+      flex: 1;
+      resize: none;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font: inherit;
+      font-size: 14.5px;
+      line-height: 1.4;
+      max-height: 160px;
+      min-height: 46px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    textarea:focus { border-color: var(--accent); }
+    textarea:disabled { opacity: 0.6; }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 0 20px;
+      height: 46px;
+      font: inherit;
+      font-weight: 600;
+      font-size: 14.5px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    button:hover:not(:disabled) { background: var(--accent-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .hint {
+      max-width: 900px;
+      margin: 8px auto 0;
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+
+    .md { white-space: normal; }
+    .md > *:first-child { margin-top: 0; }
+    .md > *:last-child { margin-bottom: 0; }
+    .md p { margin: 0 0 10px; }
+    .md h1, .md h2, .md h3, .md h4 { margin: 16px 0 8px; line-height: 1.25; }
+    .md h1 { font-size: 1.4em; }
+    .md h2 { font-size: 1.25em; }
+    .md h3 { font-size: 1.1em; }
+    .md ul, .md ol { margin: 0 0 10px; padding-left: 22px; }
+    .md li { margin: 3px 0; }
+    .md a { color: var(--accent); }
+    .md code {
+      background: #0e0f12;
+      border: 1px solid var(--border);
+      padding: 1px 5px;
+      border-radius: 5px;
+      font-size: 0.9em;
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    }
+    .md pre {
+      background: #0e0f12;
+      border: 1px solid var(--border);
+      padding: 12px;
+      border-radius: 8px;
+      overflow-x: auto;
+      margin: 0 0 10px;
+    }
+    .md pre code { background: none; border: none; padding: 0; }
+    .md blockquote {
+      margin: 0 0 10px;
+      padding-left: 12px;
+      border-left: 3px solid var(--border);
+      color: var(--muted);
+    }
+    .md table { border-collapse: collapse; margin: 0 0 10px; width: 100%; }
+    .md th, .md td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
+    .md th { background: var(--panel); }
+    .md hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
+
+    .tokens {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 0.2px;
+    }
+
+    .new-chat {
+      margin-left: 8px;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      height: auto;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 8px;
+    }
+    .new-chat:hover:not(:disabled) {
+      background: var(--panel-2);
+      color: var(--text);
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</head>
+<body>
+  <header>
+    <span class="dot"></span>
+    <h1>Chatbot</h1>
+    <small>deepseek-v4.1-flash</small>
+    <button id="newChat" class="new-chat" type="button">Nueva conversación</button>
+  </header>
+
+  <main id="messages">
+    <div class="empty" id="empty">
+      Escribe un mensaje para empezar. Enter para enviar, Shift+Enter para salto de línea.
+    </div>
+  </main>
+
+  <footer>
+    <form class="composer" id="form">
+      <textarea id="input" rows="1" placeholder="Escribe tu mensaje..." autofocus></textarea>
+      <button id="send" type="submit">Enviar</button>
+    </form>
+    <div class="hint">El API debe estar corriendo en el puerto 3000.</div>
+  </footer>
+
+  <script>
+    const form = document.getElementById("form");
+    const input = document.getElementById("input");
+    const send = document.getElementById("send");
+    const messages = document.getElementById("messages");
+    const newChatBtn = document.getElementById("newChat");
+
+    const TOKEN_MARKER = '{"tokensEntrada":';
+    const SESSION_KEY = "chat_session_id";
+    let busy = false;
+
+    function newSessionId() {
+      return (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : "s-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+    }
+
+    function getSessionId() {
+      let id = localStorage.getItem(SESSION_KEY);
+      if (!id) {
+        id = newSessionId();
+        localStorage.setItem(SESSION_KEY, id);
+      }
+      return id;
+    }
+
+    let sessionId = getSessionId();
+
+    function hideEmpty() {
+      const el = document.getElementById("empty");
+      if (el) el.remove();
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    function renderMarkdown(text) {
+      if (window.marked) {
+        try { return marked.parse(text); } catch { return escapeHtml(text); }
+      }
+      return escapeHtml(text);
+    }
+
+    function splitTokens(raw) {
+      let idx = raw.lastIndexOf(TOKEN_MARKER);
+      if (idx === -1) {
+        for (let len = Math.min(TOKEN_MARKER.length - 1, raw.length); len >= 2; len--) {
+          if (raw.endsWith(TOKEN_MARKER.slice(0, len))) {
+            idx = raw.length - len;
+            break;
+          }
+        }
+      }
+      if (idx === -1) return { text: raw, tokens: null };
+      let tokens = null;
+      try { tokens = JSON.parse(raw.slice(idx)); } catch {}
+      return { text: raw.slice(0, idx), tokens };
+    }
+
+    function addUser(text) {
+      hideEmpty();
+      const el = document.createElement("div");
+      el.className = "msg user";
+      el.textContent = text;
+      messages.appendChild(el);
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    function addAssistant() {
+      hideEmpty();
+      const wrap = document.createElement("div");
+      wrap.className = "msg assistant";
+
+      const body = document.createElement("div");
+      body.className = "md";
+
+      const tokens = document.createElement("div");
+      tokens.className = "tokens";
+      tokens.style.display = "none";
+
+      wrap.appendChild(body);
+      wrap.appendChild(tokens);
+      messages.appendChild(wrap);
+      messages.scrollTop = messages.scrollHeight;
+
+      return { wrap, body, tokens };
+    }
+
+    function showTokens(el, t) {
+      if (!t) return;
+      const parts = [];
+      if (t.tokensEntrada != null) parts.push(t.tokensEntrada + " entrada");
+      if (t.tokensSalida != null) parts.push(t.tokensSalida + " salida");
+      if (t.tokensTotales != null) parts.push(t.tokensTotales + " total");
+      if (!parts.length) return;
+      el.textContent = "Tokens: " + parts.join(" · ");
+      el.style.display = "block";
+    }
+
+    function autosize() {
+      input.style.height = "auto";
+      input.style.height = Math.min(input.scrollHeight, 160) + "px";
+    }
+
+    input.addEventListener("input", autosize);
+
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    newChatBtn.addEventListener("click", () => {
+      if (busy) return;
+      localStorage.removeItem(SESSION_KEY);
+      sessionId = getSessionId();
+      messages.innerHTML = "";
+      const hint = document.createElement("div");
+      hint.className = "empty";
+      hint.id = "empty";
+      hint.textContent = "Nueva conversación. Escribe un mensaje para empezar.";
+      messages.appendChild(hint);
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const prompt = input.value.trim();
+      if (!prompt || busy) return;
+
+      busy = true;
+      input.value = "";
+      autosize();
+      input.disabled = true;
+      send.disabled = true;
+
+      addUser(prompt);
+      const { wrap, body, tokens: tokensEl } = addAssistant();
+      const cursor = document.createElement("span");
+      cursor.className = "cursor";
+
+      try {
+        const res = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt, sessionId }),
+        });
+
+        if (!res.ok || !res.body) {
+          let detail = "Error HTTP " + res.status;
+          try {
+            const data = await res.json();
+            if (data && data.error) detail = data.error;
+          } catch {}
+          wrap.className = "msg error";
+          body.textContent = detail;
+          return;
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let raw = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          raw += decoder.decode(value, { stream: true });
+          body.innerHTML = renderMarkdown(splitTokens(raw).text);
+          body.appendChild(cursor);
+          messages.scrollTop = messages.scrollHeight;
+        }
+
+        const { text, tokens } = splitTokens(raw);
+        body.innerHTML = renderMarkdown(text || "(sin respuesta)");
+        showTokens(tokensEl, tokens);
+      } catch (err) {
+        wrap.className = "msg error";
+        body.textContent = "No se pudo conectar con el servidor. ¿Está corriendo el API en el puerto 3000?";
+      } finally {
+        busy = false;
+        input.disabled = false;
+        send.disabled = false;
+        input.focus();
+        messages.scrollTop = messages.scrollHeight;
+      }
+    });
+  </script>
+</body>
+</html>

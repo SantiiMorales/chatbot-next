@@ -1,0 +1,33 @@
+{
+  "name": "chatbot-next",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "tsc": "tsc",
+    "predev": "npm --prefix rootnet-mcp run build",
+    "start": "node build/index.js",
+    "prestart": "npm --prefix rootnet-mcp run build",
+    "dev": "tsx watch src/index.ts",
+    "ui": "tsx watch src/ui-server.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/mcp": "^2.0.109",
+    "body-parser": "^2.4.0",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "morgan": "^1.12.1"
+  },
+  "devDependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.96",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "ai": "^7.0.184",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
