@@ -135,7 +135,18 @@ app.post("/chat", async (req, res) => {
     }
 
     let answer = "";
+    let saved = false;
     const controller = new AbortController();
+
+    const saveAnswer = async () => {
+        if (saved) return;
+        saved = true;
+        try {
+            await saveMessage(sessionId, "assistant", answer);
+        } catch (error) {
+            console.error("No se pudo guardar la respuesta del asistente:", error);
+        }
+    };
 
     res.on("close", () => {
         if (!res.writableEnded) {
@@ -153,9 +164,7 @@ app.post("/chat", async (req, res) => {
             instructions: promptInstruction,
             messages,
             stopWhen: stepCountIs(5),
-            headers: {
-                "x-opencode-session": sessionId,
-            },
+            headers: { "x-opencode-session": sessionId },
             abortSignal: controller.signal,
         });
 
@@ -170,12 +179,13 @@ app.post("/chat", async (req, res) => {
         }
 
         const usage = await result.totalUsage;
-
         const jsonTokens = JSON.stringify({
             tokensEntrada: usage.inputTokens,
             tokensSalida: usage.outputTokens,
             tokensTotales: usage.totalTokens,
         });
+
+        await saveAnswer();           // ← se guarda ANTES de cerrar la respuesta
 
         if (!res.writableEnded) {
             res.write(jsonTokens);
@@ -183,19 +193,15 @@ app.post("/chat", async (req, res) => {
         }
     } catch (error) {
         console.error("Error de OpenCode:", error);
+        await saveAnswer();           // ← guarda lo parcial antes de cerrar
         if (!res.headersSent) {
             res.status(500).json({ error: "No se pudo generar la respuesta." });
         } else if (!res.writableEnded) {
             res.end();
         }
-    } finally {
-        try {
-            await saveMessage(sessionId, "assistant", answer);
-        } catch (error) {
-            console.error("No se pudo guardar la respuesta del asistente:", error);
-        }
     }
 });
+
 
 app.listen(PORT, () => {
     console.log(`Servidor corriendo en el puerto: ${PORT}`);

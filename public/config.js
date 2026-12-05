@@ -1,1 +1,1 @@
-window.CHAT_API_URL = "";
+window.CHAT_API_URL = "https://sj6thupf5ulq3z3i46s4bgfozu0wwbug.lambda-url.us-east-2.on.aws";
