@@ -87,7 +87,6 @@ export class ChatbotStack extends cdk.Stack {
         allowedMethods: [
           lambda.HttpMethod.GET,
           lambda.HttpMethod.POST,
-          lambda.HttpMethod.OPTIONS,
         ],
         allowedHeaders: ["content-type"],
         maxAge: cdk.Duration.hours(24),
