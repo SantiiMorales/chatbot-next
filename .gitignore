@@ -7,6 +7,11 @@ node_modules
 # notas personales de flujo de ramas (no se versionan)
 BRANCHES.md
 
+# artefactos de AWS CDK
+/infra/cdk.out/
+/cdk.out/
+.cdk.staging/
+
 # rootnet-mcp: dependencias y artefactos compilados (no van al repo)
 /rootnet-mcp/node_modules/
 /rootnet-mcp/dist/

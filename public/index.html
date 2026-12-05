@@ -259,15 +259,18 @@
       <textarea id="input" rows="1" placeholder="Escribe tu mensaje..." autofocus></textarea>
       <button id="send" type="submit">Enviar</button>
     </form>
-    <div class="hint">El API debe estar corriendo en el puerto 3000.</div>
+    <div class="hint">Conectado al API del chatbot.</div>
   </footer>
 
+  <script src="./config.js"></script>
   <script>
     const form = document.getElementById("form");
     const input = document.getElementById("input");
     const send = document.getElementById("send");
     const messages = document.getElementById("messages");
     const newChatBtn = document.getElementById("newChat");
+
+    const API_BASE = (window.CHAT_API_URL || "").replace(/\/+$/, "");
 
     const TOKEN_MARKER = '{"tokensEntrada":';
     const SESSION_KEY = "chat_session_id";
@@ -407,7 +410,7 @@
       cursor.className = "cursor";
 
       try {
-        const res = await fetch("/chat", {
+        const res = await fetch(`${API_BASE}/chat`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ prompt, sessionId }),
@@ -442,7 +445,7 @@
         showTokens(tokensEl, tokens);
       } catch (err) {
         wrap.className = "msg error";
-        body.textContent = "No se pudo conectar con el servidor. ¿Está corriendo el API en el puerto 3000?";
+        body.textContent = "No se pudo conectar con el servidor del chatbot.";
       } finally {
         busy = false;
         input.disabled = false;

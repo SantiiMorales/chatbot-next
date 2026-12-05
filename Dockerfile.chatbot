@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1
+
+FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS build
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run tsc
+
+FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS runtime
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 /lambda-adapter /opt/extensions/lambda-adapter
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+COPY --from=build /app/build ./build
+COPY prompt-instruction.md ./prompt-instruction.md
+
+ENV AWS_LWA_PORT=3000
+ENV AWS_LWA_INVOKE_MODE=response_stream
+
+EXPOSE 3000
+
+CMD ["node", "build/index.js"]

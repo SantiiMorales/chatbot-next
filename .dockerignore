@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+BRANCHES.md
+README.md
+node_modules
+**/node_modules
+build
+**/build
+infra
+rootnet-mcp
+public
+*.log

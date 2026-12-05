@@ -1,26 +1,100 @@
-import express from "express"; 
+import express from "express";
 import "dotenv/config";
-//importamos el sdk
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { stepCountIs, streamText, type ModelMessage } from 'ai'; //para que devuelva texto y no un json
+import { stepCountIs, streamText, type ModelMessage } from 'ai';
 import { readFile } from "fs/promises";
 import { join } from "path";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { DynamoDBDocumentClient, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
+import { ulid } from "ulid";
+
 const app = express();
-app.use(express.json()); // es un middleware que permite parsear el body de las peticiones (req.body) en formato JSON
+app.use(express.json());
 
 const PORT = 3000;
+const TABLE_NAME = process.env.TABLE_NAME ?? "chat-sessions";
+const OPENCODE_API_PARAM = process.env.OPENCODE_API_PARAM ?? "/chatbot/prod/OPENCODE_API";
+const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
+const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+const ssm = new SSMClient({});
 
-//setear el proveedor
+const parameterCache = new Map<string, string>();
 
-const apiKey = process.env.OPENCODE_API;// leemos la api desde una variable por si hay error
-const sessions = new Map<string, ModelMessage[]>();// lista para guardar el historial de mensajes por sessionID
+async function getParameter(name: string): Promise<string> {
+    const cached = parameterCache.get(name);
+    if (cached !== undefined) return cached;
 
-if (!apiKey) {
-    throw new Error("OPENCODE_API is not configured");
+    const { Parameter } = await ssm.send(new GetParameterCommand({
+        Name: name,
+        WithDecryption: true,
+    }));
+
+    if (!Parameter?.Value) {
+        throw new Error(`SSM parameter ${name} is not configured`);
+    }
+
+    parameterCache.set(name, Parameter.Value);
+    return Parameter.Value;
 }
 
-const opencode = createOpenAICompatible({//instanciamos el proveedor
+type ChatRole = "user" | "assistant";
+
+interface StoredMessage {
+    sessionId: string;
+    messageId: string;
+    role: ChatRole;
+    content: string;
+    createdAt: number;
+    expiresAt: number;
+}
+
+async function getHistory(sessionId: string): Promise<ModelMessage[]> {
+    const items: StoredMessage[] = [];
+    let exclusiveStartKey: Record<string, unknown> | undefined;
+
+    do {
+        const result = await ddb.send(new QueryCommand({
+            TableName: TABLE_NAME,
+            KeyConditionExpression: "sessionId = :sessionId",
+            ExpressionAttributeValues: { ":sessionId": sessionId },
+            ScanIndexForward: true,
+            ExclusiveStartKey: exclusiveStartKey,
+        }));
+
+        for (const item of result.Items ?? []) {
+            items.push(item as StoredMessage);
+        }
+
+        exclusiveStartKey = result.LastEvaluatedKey;
+    } while (exclusiveStartKey);
+
+    return items.map((item) => ({ role: item.role, content: item.content } as ModelMessage));
+}
+
+async function saveMessage(sessionId: string, role: ChatRole, content: string): Promise<void> {
+    if (!content.trim()) return;
+
+    const now = Math.floor(Date.now() / 1000);
+    const message: StoredMessage = {
+        sessionId,
+        messageId: ulid(),
+        role,
+        content,
+        createdAt: now,
+        expiresAt: now + SESSION_TTL_SECONDS,
+    };
+
+    await ddb.send(new PutCommand({
+        TableName: TABLE_NAME,
+        Item: message,
+    }));
+}
+
+const apiKey = process.env.OPENCODE_API || await getParameter(OPENCODE_API_PARAM);
+
+const opencode = createOpenAICompatible({
     name: "opencode",
     apiKey,
     baseURL: "https://opencode.ai/inference/go/openai/v1",
@@ -28,92 +102,100 @@ const opencode = createOpenAICompatible({//instanciamos el proveedor
     headers: {
         "User-Agent": "chatbot-next/1.0",
     },
-})
-
+});
 
 async function leerMd(rutaArchivo: string): Promise<string> {
     const rutaCompleta = join(import.meta.dirname, rutaArchivo);
-    const contenido  = await readFile(rutaCompleta, {encoding: 'utf-8'});
+    const contenido = await readFile(rutaCompleta, { encoding: 'utf-8' });
 
-    if(!contenido){
-        console.error("Error al leer el archivo md:")
+    if (!contenido) {
+        console.error("Error al leer el archivo md:");
     }
+
     return contenido;
 }
 
-const promptInstruction = await leerMd("../prompt-instruction.md")//await para indicarle a javascript que lea el archivo primero y siga con lo demas despues de eso para no entregar Promise vacio
+const promptInstruction = await leerMd("../prompt-instruction.md");
 
 app.get("/", (_req, res) => {
-  res.send("<h1>Servidor listo para probar fetch en consola</h1>");
+    res.send("<h1>Servidor listo para probar fetch en consola</h1>");
 });
 
-// este endpoint es para que no se cargue la restriccion default-src none
-
-
 app.post("/chat", async (req, res) => {
-    const {prompt, sessionId} = req.body;// enviamos prompt y sessionid 
+    const { prompt, sessionId } = req.body;
 
-    if (typeof prompt !== "string" || prompt.trim() === "") {// validacion para que el prompt sea string.
-        res.status(400).json({ error: "El prompt debe ser un texto" })
+    if (typeof prompt !== "string" || prompt.trim() === "") {
+        res.status(400).json({ error: "El prompt debe ser un texto" });
         return;
     }
-    
-    if (typeof sessionId !== "string" || sessionId.trim() === "") {// validacion para que el sessionId sea string.
-        res.status(400).json({ error: "El sessionId es requerido" })
+
+    if (typeof sessionId !== "string" || sessionId.trim() === "") {
+        res.status(400).json({ error: "El sessionId es requerido" });
         return;
     }
+
+    let answer = "";
+    const controller = new AbortController();
+
+    res.on("close", () => {
+        if (!res.writableEnded) {
+            controller.abort();
+        }
+    });
 
     try {
-    
-        const previous = sessions.get(sessionId) || [];//obtiene el session id en cada llamada pero como esta en memoria si se recarga el navegador no devuelve nada
-        const messages: ModelMessage[] = [...previous, { role: "user", content: prompt }];// guardamos el historial de mensajes en un array de objetos con role y content
-        const result = streamText({// enviamos el historial y nos devuelve un stream de texto
+        const previous = await getHistory(sessionId);
+        await saveMessage(sessionId, "user", prompt);
+
+        const messages: ModelMessage[] = [...previous, { role: "user", content: prompt }];
+        const result = streamText({
             model: opencode('deepseek-v4.1-flash'),
             instructions: promptInstruction,
-            messages,// enviamos el historial de mensajes
+            messages,
             stopWhen: stepCountIs(5),
             headers: {
                 "x-opencode-session": sessionId,
             },
+            abortSignal: controller.signal,
         });
 
         res.setHeader("Content-Type", "text/plain; charset=utf-8");
         res.setHeader("Cache-Control", "no-cache");
 
-
-        let answer = "";
         for await (const chunk of result.textStream) {
-            answer += chunk;// a answer le agregamos la respuesta del modelo
-            res.write(chunk);
+            answer += chunk;
+            if (!res.writableEnded) {
+                res.write(chunk);
+            }
         }
-        const { messages: nuevos } = await result.response;//la guardamos
-        sessions.set(sessionId, [...messages, ...nuevos]);// ponemos el session Id y messages en memoria para que se pueda usar en la siguiente llamada
 
-        const usage = await result.totalUsage;// despues de la respuesta obtenemos el uso de tokens
+        const usage = await result.totalUsage;
 
-        const jsonTokens = JSON.stringify({// parseamos el objeto json a texto plano porque res.write solo acepta texto plano
+        const jsonTokens = JSON.stringify({
             tokensEntrada: usage.inputTokens,
             tokensSalida: usage.outputTokens,
             tokensTotales: usage.totalTokens,
         });
 
-        res.write(jsonTokens);
-    
-
-        res.end();
-
-    
+        if (!res.writableEnded) {
+            res.write(jsonTokens);
+            res.end();
+        }
+    } catch (error) {
+        console.error("Error de OpenCode:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ error: "No se pudo generar la respuesta." });
+        } else if (!res.writableEnded) {
+            res.end();
+        }
+    } finally {
+        try {
+            await saveMessage(sessionId, "assistant", answer);
+        } catch (error) {
+            console.error("No se pudo guardar la respuesta del asistente:", error);
+        }
     }
-    catch (error) {
-    console.error("Error de OpenCode:", error);
-    if (!res.headersSent) {
-      res.status(500).json({ error: "No se pudo generar la respuesta." });
-    } else {
-      res.end();
-    }
-  }
 });
-
 
 app.listen(PORT, () => {
     console.log(`Servidor corriendo en el puerto: ${PORT}`);
